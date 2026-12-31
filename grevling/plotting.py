@@ -383,7 +383,23 @@ class PlotStyleManager:
         s = getter(s, "category" if style in self._category_to_style.inverse else "single")
         return cast("list[str]", getter(s, self._mode))
 
-    def styles(self, space: ParameterSpace, *categories: str) -> Iterable[dict[str, str]]:
+    def styles(
+        self, space: ParameterSpace, *categories: str, context: dict | None = None
+    ) -> Iterable[dict[str, str]]:
+        if space.groups:
+            # A fixed group member can restrict the categories in this plot. Associate
+            # styles with values across all plots, even when the first category is absent.
+            styles = {}
+            for category in categories:
+                style = self._category_to_style[category]
+                options = self.get_values(style)
+                distinct = dict.fromkeys(space[category])
+                assert len(options) >= len(distinct)
+                styles[category] = dict(zip(distinct, options))
+            for row in space.subspace(*categories, context=context):
+                yield {self._category_to_style[c]: styles[c][row[c]] for c in categories}
+            return
+
         names, values = [], []
         for c in categories:
             style = self._category_to_style[c]
@@ -526,8 +542,9 @@ class Plot:
             param: self.parameters[param].arg for param in self._parameters_of_kind("ignore", req_arg=True)
         }
 
-        for index in case.parameters.subspace(*fixed):
-            context = {**background, **index, **constants}
+        for row in case.parameters.subspace(*fixed, expand_groups=True):
+            index = {name: row[name] for name in fixed}
+            context = {**background, **row, **constants}
             self.generate_single(case, context, index)
 
     def generate_single(self, case: Case, context, index):
@@ -536,12 +553,12 @@ class Plot:
         backends = Backends(*self.fmt)
         plotter = operator.attrgetter(f"add_{self.kind}")
 
-        sub_indices = case.parameters.subspace(*categories)
-        styles = self.styles.styles(case.parameters, *categories)
+        sub_indices = case.parameters.subspace(*categories, context=index, expand_groups=True)
+        styles = self.styles.styles(case.parameters, *categories, context=index)
         sub_context = api.Context()
-        for sub_index, basestyle in zip(sub_indices, styles):
-            sub_context = case.context_mgr.evaluate_context({**context, **sub_index})
-            sub_index = {**index, **sub_index}
+        for row, basestyle in zip(sub_indices, styles):
+            sub_context = case.context_mgr.evaluate_context({**context, **row})
+            sub_index = {**index, **{name: row[name] for name in categories}}
 
             cat_name, xaxis, yaxes = self.generate_category(case, sub_context, sub_index)
 

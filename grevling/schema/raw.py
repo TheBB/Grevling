@@ -351,6 +351,7 @@ class CaseSchema(BaseModel):
     """Root model for specifying a Grevling case."""
 
     parameters: dict[str, ParameterSchema] = {}
+    parameter_groups: list[list[str]] = Field(default_factory=list)
 
     p_script: ScriptSchema = Field(alias="script", default=[])
 

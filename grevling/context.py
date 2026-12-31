@@ -33,7 +33,7 @@ class ContextProvider:
         return cls(schema)
 
     def __init__(self, schema: CaseSchema):
-        self.parameters = ParameterSpace.from_schema(schema.parameters)
+        self.parameters = ParameterSpace.from_schema(schema.parameters, schema.parameter_groups)
         self.constants = schema.constants
         self.evaluables = schema.evaluate
         self.cond_func = schema.where
@@ -68,7 +68,7 @@ class ContextProvider:
     ) -> Iterator[api.Context]:
         if context is None:
             context = {}
-        for values in self.parameters.subspace(*names):
+        for values in self.parameters.subspace(*names, context=context):
             ctx = self.evaluate({**context, **values}, **kwargs)
             if not self.cond_func and not self.cond_dep:
                 yield ctx
