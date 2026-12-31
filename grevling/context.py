@@ -68,6 +68,11 @@ class ContextProvider:
     ) -> Iterator[api.Context]:
         if context is None:
             context = {}
+        # Evaluate every matching row before applying "where". Projecting just one
+        # member first could discard a valid row with the same value and a different partner.
+        for group in self.parameters.groups:
+            if any(name in names for name in group):
+                names += tuple(name for name in group if name not in names and name not in context)
         for values in self.parameters.subspace(*names, context=context):
             ctx = self.evaluate({**context, **values}, **kwargs)
             if not self.cond_func and not self.cond_dep:

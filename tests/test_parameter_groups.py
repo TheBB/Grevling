@@ -70,6 +70,21 @@ def test_unrelated_parameter_lists_remain_a_cartesian_product():
     assert [(row["a"], row["b"]) for row in space.fullspace()] == [(1, 3), (1, 4), (2, 3), (2, 4)]
 
 
+def test_subspace_evaluates_with_the_matching_group_members():
+    schema = CaseSchema.model_validate(
+        {
+            "parameters": {"x": [1, 2, 2], "y": [10, 10, 20]},
+            "parameter_groups": [["x", "y"]],
+            "evaluate": {"total": "x + y"},
+            "where": "total > 12",
+        }
+    ).refine()
+    provider = ContextProvider.from_schema(schema)
+    rows = list(provider.subspace("x"))
+    assert [(row["x"], row["y"], row["total"]) for row in rows] == [(2, 20, 22)]
+    assert not list(provider.subspace("x", context={"y": 10}))
+
+
 @pytest.mark.parametrize(
     ("groups", "message"),
     [
