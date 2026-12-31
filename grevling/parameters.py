@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from itertools import product
 from typing import Any, overload
 
 import numpy as np
@@ -62,19 +63,65 @@ class GradedParameter(Parameter):
 
 
 class ParameterSpace(dict[str, Parameter]):
-    @classmethod
-    def from_schema(cls, schema: dict[str, ParameterSchema]) -> ParameterSpace:
-        return cls({name: Parameter.from_schema(name, spec) for name, spec in schema.items()})
+    groups: Sequence[Sequence[str]] = ()
 
-    def subspace(self, *names: str) -> Iterable[dict]:
-        params = [self[name] for name in names]
-        yield from util.dict_product(names, params)
+    @classmethod
+    def from_schema(
+        cls, schema: dict[str, ParameterSchema], groups: Sequence[Sequence[str]] = ()
+    ) -> ParameterSpace:
+        space = cls({name: Parameter.from_schema(name, spec) for name, spec in schema.items()})
+        space.groups = groups
+        return space
+
+    def _axes(
+        self, names: tuple[str, ...], context: dict[str, Any]
+    ) -> Iterable[tuple[Sequence[str], Sequence[int]]]:
+        """Each independent axis supplies its columns and the row indices to iterate."""
+        groups = {name: group for group in self.groups for name in group}
+        used = set()
+        for name in names:
+            if name in used:
+                continue
+            group = groups.get(name, (name,))
+            used.update(group)
+            indices = range(len(self[name]))
+            selected = [key for key in group if key in names]
+            if len(selected) == len(group):
+                yield group, indices
+                continue
+
+            # Project only the requested columns. Keep the first matching row for each
+            # distinct combination so a repeated value doesn't create duplicate plots.
+            fixed = [key for key in group if key not in names and key in context]
+            rows = {}
+            for i in indices:
+                if all(self[key][i] == context[key] for key in fixed):
+                    rows.setdefault(tuple(self[key][i] for key in selected), i)
+            yield group, list(rows.values())
+
+    def subspace(
+        self, *names: str, context: dict[str, Any] | None = None, expand_groups: bool = False
+    ) -> Iterable[dict]:
+        """Iterate combinations in requested order, varying a group at its first member.
+
+        A partial group respects its other members in context. With expand_groups, include
+        the matching values of omitted members for template and plot evaluation.
+        """
+        if not self.groups:
+            yield from util.dict_product(names, [self[name] for name in names])
+            return
+        axes = list(self._axes(names, context or {}))
+        for indices in product(*(rows for _, rows in axes)):
+            row = {key: self[key][i] for (group, _), i in zip(axes, indices) for key in group}
+            yield row if expand_groups else {name: row[name] for name in names}
 
     def fullspace(self) -> Iterable[dict]:
         yield from self.subspace(*self.keys())
 
-    def size(self, *names: str) -> int:
-        return util.prod(len(self[name]) for name in names)
+    def size(self, *names: str, context: dict[str, Any] | None = None) -> int:
+        if not self.groups:
+            return util.prod(len(self[name]) for name in names)
+        return util.prod(len(rows) for _, rows in self._axes(names, context or {}))
 
     def size_fullspace(self) -> int:
         return self.size(*self.keys())

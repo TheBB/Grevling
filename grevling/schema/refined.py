@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from grevling import api
+
+if TYPE_CHECKING:
+    from typing import Self
 
 Scalar = int | float
 Constant = str | None | Scalar | bool
@@ -146,6 +149,7 @@ class PluginSchema(BaseModel):
 
 class CaseSchema(BaseModel):
     parameters: dict[str, ParameterSchema]
+    parameter_groups: list[list[str]] = Field(default_factory=list)
     script: Callable[[api.Context], list[CommandSchema]]
     constants: dict[str, Constant]
     evaluate: Callable[[api.Context], dict[str, Any]]
@@ -156,3 +160,24 @@ class CaseSchema(BaseModel):
     settings: SettingsSchema
     plots: list[PlotSchema]
     plugins: list[PluginSchema]
+
+    @model_validator(mode="after")
+    def validate_parameter_groups(self) -> Self:
+        grouped = set()
+        for group in self.parameter_groups:
+            if len(group) < 2:
+                raise ValueError("A parameter group needs at least two parameters")
+            lengths = set()
+            for name in group:
+                if name not in self.parameters:
+                    raise ValueError(f"Unknown parameter {name!r} in parameter group {group}")
+                if name in grouped:
+                    raise ValueError(f"Parameter {name!r} occurs more than once in parameter groups")
+                grouped.add(name)
+                spec = self.parameters[name]
+                lengths.add(len(spec.values) if isinstance(spec, ListedParameterSchema) else spec.num)
+            if len(lengths) != 1:
+                raise ValueError(f"Parameters in group {group} must have the same length")
+            if lengths.pop() <= 0:
+                raise ValueError(f"Parameters in group {group} must not be empty")
+        return self

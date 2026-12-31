@@ -33,7 +33,7 @@ class ContextProvider:
         return cls(schema)
 
     def __init__(self, schema: CaseSchema):
-        self.parameters = ParameterSpace.from_schema(schema.parameters)
+        self.parameters = ParameterSpace.from_schema(schema.parameters, schema.parameter_groups)
         self.constants = schema.constants
         self.evaluables = schema.evaluate
         self.cond_func = schema.where
@@ -68,7 +68,12 @@ class ContextProvider:
     ) -> Iterator[api.Context]:
         if context is None:
             context = {}
-        for values in self.parameters.subspace(*names):
+        # Evaluate every matching row before applying "where". Projecting just one
+        # member first could discard a valid row with the same value and a different partner.
+        for group in self.parameters.groups:
+            if any(name in names for name in group):
+                names += tuple(name for name in group if name not in names and name not in context)
+        for values in self.parameters.subspace(*names, context=context):
             ctx = self.evaluate({**context, **values}, **kwargs)
             if not self.cond_func and not self.cond_dep:
                 yield ctx

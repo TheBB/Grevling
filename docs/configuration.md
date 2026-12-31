@@ -49,6 +49,52 @@ number of points. The function `gradspace` creates a geometric sampling that is
 denser in one end than in the other. Each successive subdivision is longer or
 shorter than the previous by the factor indicated by `grading`.
 
+### Explicit parameter combinations
+
+To run only specific combinations, put the parameter names in a group.
+Grevling reads each group one row at a time, matching values by position.
+For example, suppose you want to run CG with one thread and GMRES with
+eight threads, each with two different seeds.
+
+```gold
+import "grevling" as { cmd }
+
+{
+    parameters: {
+        solver: ["cg", "gmres"],
+        threads: [1, 8],
+        seed: [42, 57],
+    },
+    parameter_groups: [["solver", "threads"]],
+    script: {|solver, threads, seed|} [
+        cmd("echo ${solver} ${threads} ${seed}"),
+    ],
+}
+```
+
+Grevling assigns the following indices to the four jobs.
+
+| `g_index` | `solver` | `threads` | `seed` |
+| --- | --- | --- | --- |
+| 0 | cg | 1 | 42 |
+| 1 | cg | 1 | 57 |
+| 2 | gmres | 8 | 42 |
+| 3 | gmres | 8 | 57 |
+
+Each group needs at least two different parameters, all with the same
+nonzero number of values. Lists, `linspace` and `gradspace` can be mixed.
+A parameter can belong to at most one group. To give CG another thread count,
+repeat `"cg"` in the solver list and add the matching thread count.
+
+Groups combine independently with each other and with ungrouped parameters.
+The first member in `parameters` determines where a group appears in the
+iteration order. The usual `evaluate` and `where` steps apply to each
+combination, and the collected table keeps one column per parameter.
+When a plot fixes one group member, only matching categories are shown.
+
+Older releases may ignore `parameter_groups` and run the full Cartesian
+product. Use the same Grevling version on each machine running the case.
+
 
 ## Preparing a job
 
